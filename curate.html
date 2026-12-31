@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="is">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Orðla: ritstjórn</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { font: 1rem/1.45 "Schibsted Grotesk Variable", sans-serif; max-width: 72rem; margin: 0 auto; padding: 0 1rem 4rem; }
+      header { position: sticky; top: 0; z-index: 1; background: Canvas; padding: 1rem 0 0.75rem; display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
+      h1 { font-size: 1.3rem; margin: 0 auto 0 0; }
+      h2 { font-size: 1.1rem; margin: 2rem 0 0.75rem; }
+      select, input { font: inherit; padding: 0.4rem 0.6rem; }
+      p { max-width: 65ch; }
+      .words { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.3rem; }
+      .words button { font: inherit; text-align: start; padding: 0.4rem 0.6rem; border: 1px solid color-mix(in srgb, CanvasText 20%, transparent); border-radius: 0.35rem; background: none; color: inherit; cursor: pointer; display: flex; justify-content: space-between; }
+      .words small { opacity: 0.65; }
+      .words .out { background: #a3484f; border-color: #a3484f; color: #fff; text-decoration: line-through; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Ritstjórn</h1>
+      <span id="count" role="status"></span>
+      <select id="length" aria-label="Lengd"><option>5</option><option>6</option><option>7</option></select>
+      <input id="search" type="search" placeholder="Leita" aria-label="Leita" />
+    </header>
+    <p>Smelltu á orð til að henda því út. Valið vistast sjálfkrafa í <code>words/rejected.txt</code>. Keyrðu svo <code>npm run words</code> til að uppfæra dagskrána. Orðin eru í þeirri röð sem þau birtast.</p>
+    <div id="list"></div>
+    <script type="module">
+      import "@fontsource-variable/schibsted-grotesk/index.css";
+      import schedule from "/src/data/schedule.json";
+      import themes from "/src/data/themes.json";
+      import saved from "/words/rejected.txt?raw";
+
+      const rejected = new Set(saved.split(/\s+/).filter(Boolean));
+      const $ = (id) => document.getElementById(id);
+      const start = Date.parse(schedule.firstDate);
+
+      const draw = () => {
+        const length = $("length").value;
+        const query = $("search").value.trim().toLowerCase();
+        const months = new Map();
+        schedule[length].forEach((word, i) => {
+          const date = new Date(start + i * 86_400_000);
+          const shown = themes[date.toISOString().slice(0, 10)]?.[length];
+          if (query && !word.includes(query) && !shown?.includes(query)) return;
+          const month = date.toLocaleDateString("is", { month: "long", year: "numeric", timeZone: "UTC" });
+          if (!months.has(month)) months.set(month, []);
+          months.get(month).push({ word: shown ?? word, day: date.getUTCDate(), themed: !!shown });
+        });
+        $("list").replaceChildren(
+          ...[...months].flatMap(([month, words]) => {
+            const heading = Object.assign(document.createElement("h2"), { textContent: month });
+            const grid = Object.assign(document.createElement("div"), { className: "words" });
+            grid.append(...words.map(({ word, day, themed }) => {
+              const button = document.createElement("button");
+              button.disabled = themed;
+              button.classList.toggle("out", rejected.has(word));
+              button.setAttribute("aria-pressed", rejected.has(word));
+              button.append(word, Object.assign(document.createElement("small"), { textContent: themed ? `${day}. ★` : `${day}.` }));
+              button.onclick = async () => {
+                rejected.has(word) ? rejected.delete(word) : rejected.add(word);
+                const out = rejected.has(word);
+                button.classList.toggle("out", out);
+                button.setAttribute("aria-pressed", out);
+                const response = await fetch("/__rejected", { method: "POST", body: [...rejected].join("\n") }).catch(() => null);
+                $("count").textContent = response?.ok ? `${rejected.size} orð úti` : "Náði ekki að vista!";
+              };
+              return button;
+            }));
+            return [heading, grid];
+          })
+        );
+        $("count").textContent = `${rejected.size} orð úti`;
+      };
+      $("length").onchange = draw;
+      $("search").oninput = draw;
+      draw();
+    </script>
+  </body>
+</html>
